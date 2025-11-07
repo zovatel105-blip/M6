@@ -152,10 +152,11 @@ UPLOAD_DIR = config.UPLOAD_BASE_DIR
 # Mount static files to serve uploads
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
-# Cache for iTunes API responses to improve performance
-itunes_cache = {}
+# Cache for Spotify API responses to improve performance
+spotify_cache = {}
+spotify_token_cache = {'token': None, 'expires_at': None}
 follow_status_cache = {}
-CACHE_EXPIRY_HOURS = 24  # Cache iTunes data for 24 hours
+CACHE_EXPIRY_HOURS = 24  # Cache Spotify data for 24 hours
 FOLLOW_CACHE_EXPIRY_MINUTES = 10  # Cache follow status for 10 minutes
 
 def is_cache_valid(cached_item):
