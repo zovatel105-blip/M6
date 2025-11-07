@@ -1154,39 +1154,40 @@ async def search_music_realtime(
         results = []
         if 'tracks' in data and 'items' in data['tracks']:
             for result in data['tracks']['items']:
-                # Only include results with preview URLs
+                # Get the best quality artwork
+                artwork_url = ''
+                if result.get('album') and result['album'].get('images'):
+                    images = result['album']['images']
+                    for img in images:
+                        if img.get('height') == 640:
+                            artwork_url = img['url']
+                            break
+                    if not artwork_url and images:
+                        artwork_url = images[0]['url']
+                
+                # Get preview URL (may be None for some tracks)
                 preview_url = result.get('preview_url')
-                if preview_url:
-                    # Get the best quality artwork
-                    artwork_url = ''
-                    if result.get('album') and result['album'].get('images'):
-                        images = result['album']['images']
-                        for img in images:
-                            if img.get('height') == 640:
-                                artwork_url = img['url']
-                                break
-                        if not artwork_url and images:
-                            artwork_url = images[0]['url']
-                    
-                    music_item = {
-                        'id': f"spotify_{result.get('id')}",
-                        'title': result.get('name', 'Unknown Title'),
-                        'artist': ', '.join([artist['name'] for artist in result.get('artists', [])]),
-                        'preview_url': preview_url,
-                        'cover': artwork_url,
-                        'duration': 30,  # Spotify previews are 30 seconds
-                        'category': 'Music',
-                        'isOriginal': False,
-                        'isTrending': False,
-                        'uses': 0,  # Real-time results don't have use counts
-                        'waveform': [0.7, 0.8, 0.6, 0.9, 0.5, 0.8, 0.7, 0.9, 0.6, 0.8] * 2,  # Default waveform
-                        'source': 'Spotify',
-                        'album': result.get('album', {}).get('name', ''),
-                        'release_date': result.get('album', {}).get('release_date', ''),
-                        'spotify_url': result.get('external_urls', {}).get('spotify', ''),
-                        'popularity': result.get('popularity', 0)
-                    }
-                    results.append(music_item)
+                
+                music_item = {
+                    'id': f"spotify_{result.get('id')}",
+                    'title': result.get('name', 'Unknown Title'),
+                    'artist': ', '.join([artist['name'] for artist in result.get('artists', [])]),
+                    'preview_url': preview_url,  # May be null - frontend should handle this
+                    'cover': artwork_url,
+                    'duration': 30,  # Spotify previews are 30 seconds
+                    'category': 'Music',
+                    'isOriginal': False,
+                    'isTrending': False,
+                    'uses': 0,  # Real-time results don't have use counts
+                    'waveform': [0.7, 0.8, 0.6, 0.9, 0.5, 0.8, 0.7, 0.9, 0.6, 0.8] * 2,  # Default waveform
+                    'source': 'Spotify',
+                    'album': result.get('album', {}).get('name', ''),
+                    'release_date': result.get('album', {}).get('release_date', ''),
+                    'spotify_url': result.get('external_urls', {}).get('spotify', ''),
+                    'popularity': result.get('popularity', 0),
+                    'has_preview': preview_url is not None  # Flag to indicate if preview is available
+                }
+                results.append(music_item)
         
         return {
             'success': True,
