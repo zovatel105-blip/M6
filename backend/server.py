@@ -1080,27 +1080,28 @@ async def search_music_preview(
         
         spotify_result = await search_spotify_track(artist, search_track)
         
-        if spotify_result and spotify_result['preview_url']:
+        if spotify_result:
             return {
                 'success': True,
                 'music': {
                     'id': f"spotify_{spotify_result['spotify_id']}",
                     'title': spotify_result['track_name'],
                     'artist': spotify_result['artist_name'],
-                    'preview_url': spotify_result['preview_url'],
+                    'preview_url': spotify_result.get('preview_url'),  # May be None
                     'cover': spotify_result['artwork_url'],
                     'duration': 30,  # Spotify previews are 30 seconds
                     'category': 'Music',
                     'isOriginal': False,
                     'source': 'Spotify',
                     'album': spotify_result.get('album_name', ''),
-                    'spotify_url': spotify_result.get('spotify_url', '')
+                    'spotify_url': spotify_result.get('spotify_url', ''),
+                    'has_preview': spotify_result.get('preview_url') is not None
                 }
             }
         else:
             return {
                 'success': False,
-                'message': 'No preview found for this track',
+                'message': 'No track found for this search',
                 'music': None
             }
             
