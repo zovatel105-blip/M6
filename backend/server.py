@@ -25,6 +25,7 @@ from user_agents import parse
 import aiofiles
 from PIL import Image
 import mimetypes
+import base64
 
 # Optional heavy dependencies for media processing
 try:
