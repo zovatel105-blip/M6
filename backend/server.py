@@ -611,52 +611,120 @@ def validate_audio_file(file: UploadFile) -> dict:
 
 # =============  MUSIC UTILITIES =============
 
-async def search_itunes_track(artist: str, track: str):
-    """Search iTunes API for real song preview"""
+async def get_spotify_token():
+    """Get Spotify access token using Client Credentials Flow"""
+    global spotify_token_cache
+    
+    # Check if token is still valid
+    if spotify_token_cache['token'] and spotify_token_cache['expires_at']:
+        if datetime.utcnow() < spotify_token_cache['expires_at']:
+            return spotify_token_cache['token']
+    
     try:
-        # Construct search query
-        query = f"{artist} {track}".strip()
-        url = "https://itunes.apple.com/search"
-        params = {
-            'term': query,
-            'media': 'music',
-            'entity': 'song',
-            'limit': 1,
-            'country': 'US',  # Can be changed to ES for Spanish market
-            'callback': ''  # Disable JSONP to get pure JSON
+        client_id = os.getenv('SPOTIFY_CLIENT_ID')
+        client_secret = os.getenv('SPOTIFY_CLIENT_SECRET')
+        
+        if not client_id or not client_secret:
+            print("❌ Spotify credentials not found in environment variables")
+            return None
+        
+        # Request token
+        auth_url = "https://accounts.spotify.com/api/token"
+        auth_data = {
+            'grant_type': 'client_credentials'
         }
         
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, params=params) as response:
-                if response.status == 200:
-                    # Get text and parse as JSON (iTunes returns JSONP by default)
-                    text = await response.text()
+        import base64
+        auth_string = f"{client_id}:{client_secret}"
+        auth_bytes = auth_string.encode('utf-8')
+        auth_base64 = base64.b64encode(auth_bytes).decode('utf-8')
+        
+        headers = {
+            'Authorization': f'Basic {auth_base64}',
+            'Content-Type': 'application/x-www-form-urlencoded'
+        }
+        
+        async with httpx.AsyncClient() as client:
+            response = await client.post(auth_url, data=auth_data, headers=headers, timeout=10.0)
+            
+            if response.status_code == 200:
+                data = response.json()
+                token = data.get('access_token')
+                expires_in = data.get('expires_in', 3600)  # Default 1 hour
+                
+                # Cache token with expiry time (subtract 5 minutes for safety)
+                spotify_token_cache['token'] = token
+                spotify_token_cache['expires_at'] = datetime.utcnow() + timedelta(seconds=expires_in - 300)
+                
+                print(f"✅ Spotify token obtained successfully, expires in {expires_in}s")
+                return token
+            else:
+                print(f"❌ Spotify token request failed: {response.status_code}")
+                return None
+                
+    except Exception as e:
+        print(f"❌ Error getting Spotify token: {e}")
+        return None
+
+async def search_spotify_track(artist: str, track: str):
+    """Search Spotify API for real song preview"""
+    try:
+        # Get access token
+        token = await get_spotify_token()
+        if not token:
+            print("❌ Could not obtain Spotify token")
+            return None
+        
+        # Construct search query
+        query = f"{artist} {track}".strip()
+        url = "https://api.spotify.com/v1/search"
+        params = {
+            'q': query,
+            'type': 'track',
+            'limit': 1,
+            'market': 'US'  # Can be changed to ES for Spanish market
+        }
+        
+        headers = {
+            'Authorization': f'Bearer {token}'
+        }
+        
+        async with httpx.AsyncClient() as client:
+            response = await client.get(url, params=params, headers=headers, timeout=10.0)
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                if data.get('tracks') and data['tracks'].get('items') and len(data['tracks']['items']) > 0:
+                    result = data['tracks']['items'][0]
                     
-                    # If it starts with a function call, extract JSON
-                    if text.strip().startswith('(') or 'callback' in text:
-                        # Find JSON part
-                        start = text.find('{')
-                        end = text.rfind('}') + 1
-                        if start >= 0 and end > start:
-                            text = text[start:end]
+                    # Get the best quality artwork
+                    artwork_url = ''
+                    if result.get('album') and result['album'].get('images'):
+                        images = result['album']['images']
+                        # Try to get 640x640, otherwise the first available
+                        for img in images:
+                            if img.get('height') == 640:
+                                artwork_url = img['url']
+                                break
+                        if not artwork_url and images:
+                            artwork_url = images[0]['url']
                     
-                    import json
-                    data = json.loads(text)
-                    
-                    if data.get('results') and len(data['results']) > 0:
-                        result = data['results'][0]
-                        return {
-                            'preview_url': result.get('previewUrl'),
-                            'artwork_url': result.get('artworkUrl100', '').replace('100x100', '400x400'),
-                            'artist_name': result.get('artistName'),
-                            'track_name': result.get('trackName'),
-                            'duration_ms': result.get('trackTimeMillis', 30000),
-                            'genre': result.get('primaryGenreName'),
-                            'iTunes_id': result.get('trackId')
-                        }
+                    return {
+                        'preview_url': result.get('preview_url'),
+                        'artwork_url': artwork_url,
+                        'artist_name': ', '.join([artist['name'] for artist in result.get('artists', [])]),
+                        'track_name': result.get('name'),
+                        'duration_ms': result.get('duration_ms', 30000),
+                        'genre': '',  # Spotify doesn't return genre in search results
+                        'spotify_id': result.get('id'),
+                        'album_name': result.get('album', {}).get('name', ''),
+                        'release_date': result.get('album', {}).get('release_date', ''),
+                        'spotify_url': result.get('external_urls', {}).get('spotify', '')
+                    }
         return None
     except Exception as e:
-        print(f"Error searching iTunes: {e}")
+        print(f"❌ Error searching Spotify: {e}")
         return None
 
 async def get_music_info(music_id: str):
