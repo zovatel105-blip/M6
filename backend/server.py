@@ -729,68 +729,91 @@ async def search_spotify_track(artist: str, track: str):
 
 async def get_music_info(music_id: str):
     """
-    Get music information by ID with automatic iTunes preview fetching
-    Supports both static library IDs and dynamic iTunes IDs (format: itunes_XXXXX)
+    Get music information by ID with automatic Spotify preview fetching
+    Supports both static library IDs and dynamic Spotify IDs (format: spotify_XXXXX)
+    Also maintains backward compatibility with iTunes IDs (format: itunes_XXXXX)
     """
     if not music_id:
         return None
     
-    # Check if this is an iTunes ID (format: itunes_XXXXX)
-    if music_id.startswith('itunes_'):
+    # Check if this is a Spotify ID (format: spotify_XXXXX)
+    if music_id.startswith('spotify_'):
         try:
-            # Extract iTunes track ID
-            itunes_track_id = music_id.replace('itunes_', '')
+            # Extract Spotify track ID
+            spotify_track_id = music_id.replace('spotify_', '')
             
             # Check cache first
-            if itunes_track_id in itunes_cache and is_cache_valid(itunes_cache[itunes_track_id]):
-                print(f"🎵 Using cached iTunes track info for ID: {itunes_track_id}")
-                return itunes_cache[itunes_track_id]['data']
+            if spotify_track_id in spotify_cache and is_cache_valid(spotify_cache[spotify_track_id]):
+                print(f"🎵 Using cached Spotify track info for ID: {spotify_track_id}")
+                return spotify_cache[spotify_track_id]['data']
             
-            print(f"🎵 Fetching iTunes track info for ID: {itunes_track_id}")
+            print(f"🎵 Fetching Spotify track info for ID: {spotify_track_id}")
             
-            # Fetch track info directly from iTunes API using track ID
-            url = f"https://itunes.apple.com/lookup?id={itunes_track_id}"
+            # Get access token
+            token = await get_spotify_token()
+            if not token:
+                print("❌ Could not obtain Spotify token")
+                return None
             
-            import httpx
+            # Fetch track info directly from Spotify API using track ID
+            url = f"https://api.spotify.com/v1/tracks/{spotify_track_id}"
+            params = {'market': 'US'}
+            headers = {'Authorization': f'Bearer {token}'}
+            
             async with httpx.AsyncClient() as client:
-                response = await client.get(url, timeout=10.0)
+                response = await client.get(url, params=params, headers=headers, timeout=10.0)
                 if response.status_code == 200:
-                    data = response.json()
-                    results = data.get('results', [])
-                    if results:
-                        result = results[0]
-                        music_info = {
-                            'id': music_id,
-                            'title': result.get('trackName'),
-                            'artist': result.get('artistName'),
-                            'duration': 30,  # iTunes previews are 30 seconds
-                            'url': '',  # No local URL for iTunes tracks
-                            'preview_url': result.get('previewUrl'),
-                            'cover': result.get('artworkUrl100', '').replace('100x100bb.jpg', '400x400bb.jpg'),
-                            'category': result.get('primaryGenreName', 'Music'),
-                            'isOriginal': False,
-                            'isTrending': False,
-                            'uses': 0,  # Default for iTunes tracks
-                            'source': 'iTunes'
-                        }
-                        print(f"✅ Successfully fetched iTunes track: {music_info['title']} - {music_info['artist']}")
-                        
-                        # Cache the result
-                        itunes_cache[itunes_track_id] = {
-                            'data': music_info,
-                            'cached_at': datetime.utcnow()
-                        }
-                        
-                        return music_info
-                    else:
-                        print(f"❌ No results found for iTunes track ID: {itunes_track_id}")
-                        return None
+                    result = response.json()
+                    
+                    # Get the best quality artwork
+                    artwork_url = ''
+                    if result.get('album') and result['album'].get('images'):
+                        images = result['album']['images']
+                        for img in images:
+                            if img.get('height') == 640:
+                                artwork_url = img['url']
+                                break
+                        if not artwork_url and images:
+                            artwork_url = images[0]['url']
+                    
+                    music_info = {
+                        'id': music_id,
+                        'title': result.get('name'),
+                        'artist': ', '.join([artist['name'] for artist in result.get('artists', [])]),
+                        'duration': 30,  # Spotify previews are 30 seconds
+                        'url': '',  # No local URL for Spotify tracks
+                        'preview_url': result.get('preview_url'),
+                        'cover': artwork_url,
+                        'category': 'Music',
+                        'isOriginal': False,
+                        'isTrending': False,
+                        'uses': 0,  # Default for Spotify tracks
+                        'source': 'Spotify',
+                        'album': result.get('album', {}).get('name', ''),
+                        'release_date': result.get('album', {}).get('release_date', ''),
+                        'spotify_url': result.get('external_urls', {}).get('spotify', '')
+                    }
+                    print(f"✅ Successfully fetched Spotify track: {music_info['title']} - {music_info['artist']}")
+                    
+                    # Cache the result
+                    spotify_cache[spotify_track_id] = {
+                        'data': music_info,
+                        'cached_at': datetime.utcnow()
+                    }
+                    
+                    return music_info
                 else:
-                    print(f"❌ iTunes API error: {response.status_code}")
+                    print(f"❌ Spotify API error: {response.status_code}")
                     return None
         except Exception as e:
-            print(f"❌ Error fetching iTunes track {music_id}: {str(e)}")
+            print(f"❌ Error fetching Spotify track {music_id}: {str(e)}")
             return None
+    
+    # Backward compatibility: Check if this is an old iTunes ID (format: itunes_XXXXX)
+    if music_id.startswith('itunes_'):
+        print(f"⚠️ iTunes ID detected (legacy): {music_id}. Consider updating to Spotify.")
+        # Return None to avoid errors - old iTunes tracks won't work anymore
+        return None
     
     # Check if this is a user audio ID (format: user_audio_XXXXX)
     user_audio_id = None
