@@ -1072,32 +1072,34 @@ async def search_music_preview(
     track: Optional[str] = None,
     current_user: UserResponse = Depends(get_current_user)
 ):
-    """Search for real music preview using iTunes API"""
+    """Search for real music preview using Spotify API"""
     try:
         # If no track specified, use first word of artist as track
         search_track = track or artist.split()[0] if artist else ""
         
-        itunes_result = await search_itunes_track(artist, search_track)
+        spotify_result = await search_spotify_track(artist, search_track)
         
-        if itunes_result and itunes_result['preview_url']:
+        if spotify_result and spotify_result['preview_url']:
             return {
                 'success': True,
                 'music': {
-                    'id': f"itunes_{itunes_result['iTunes_id']}",
-                    'title': itunes_result['track_name'],
-                    'artist': itunes_result['artist_name'],
-                    'preview_url': itunes_result['preview_url'],
-                    'cover': itunes_result['artwork_url'],
-                    'duration': 30,  # iTunes previews are 30 seconds
-                    'category': itunes_result['genre'],
+                    'id': f"spotify_{spotify_result['spotify_id']}",
+                    'title': spotify_result['track_name'],
+                    'artist': spotify_result['artist_name'],
+                    'preview_url': spotify_result['preview_url'],
+                    'cover': spotify_result['artwork_url'],
+                    'duration': 30,  # Spotify previews are 30 seconds
+                    'category': 'Music',
                     'isOriginal': False,
-                    'source': 'iTunes'
+                    'source': 'Spotify',
+                    'album': spotify_result.get('album_name', ''),
+                    'spotify_url': spotify_result.get('spotify_url', '')
                 }
             }
         else:
             return {
                 'success': False,
-                'message': 'No preview found',
+                'message': 'No preview found for this track',
                 'music': None
             }
             
