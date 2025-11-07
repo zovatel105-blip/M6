@@ -1112,7 +1112,7 @@ async def search_music_realtime(
     limit: int = 20,
     current_user: UserResponse = Depends(get_current_user)
 ):
-    """Search for music in real time using iTunes API - supports any artist/song"""
+    """Search for music in real time using Spotify API - supports any artist/song"""
     try:
         # Clean and prepare the search query
         query = query.strip()
@@ -1123,43 +1123,67 @@ async def search_music_realtime(
                 'results': []
             }
         
-        # Use iTunes Search API with more flexible search
-        url = "https://itunes.apple.com/search"
+        # Get Spotify access token
+        token = await get_spotify_token()
+        if not token:
+            return {
+                'success': False,
+                'message': 'Could not authenticate with Spotify',
+                'results': []
+            }
+        
+        # Use Spotify Search API
+        url = "https://api.spotify.com/v1/search"
         params = {
-            'term': query,
-            'media': 'music',
-            'entity': 'song',
-            'limit': limit,
-            'country': 'US'  # Can be changed to support different countries
+            'q': query,
+            'type': 'track',
+            'limit': min(limit, 50),  # Spotify max is 50
+            'market': 'US'  # Can be changed to support different countries
+        }
+        
+        headers = {
+            'Authorization': f'Bearer {token}'
         }
         
         async with httpx.AsyncClient() as client:
-            response = await client.get(url, params=params, timeout=10)
+            response = await client.get(url, params=params, headers=headers, timeout=10)
             response.raise_for_status()
             data = response.json()
         
         results = []
-        if 'results' in data:
-            for result in data['results']:
+        if 'tracks' in data and 'items' in data['tracks']:
+            for result in data['tracks']['items']:
                 # Only include results with preview URLs
-                preview_url = result.get('previewUrl')
+                preview_url = result.get('preview_url')
                 if preview_url:
+                    # Get the best quality artwork
+                    artwork_url = ''
+                    if result.get('album') and result['album'].get('images'):
+                        images = result['album']['images']
+                        for img in images:
+                            if img.get('height') == 640:
+                                artwork_url = img['url']
+                                break
+                        if not artwork_url and images:
+                            artwork_url = images[0]['url']
+                    
                     music_item = {
-                        'id': f"itunes_{result.get('trackId')}",
-                        'title': result.get('trackName', 'Unknown Title'),
-                        'artist': result.get('artistName', 'Unknown Artist'),
+                        'id': f"spotify_{result.get('id')}",
+                        'title': result.get('name', 'Unknown Title'),
+                        'artist': ', '.join([artist['name'] for artist in result.get('artists', [])]),
                         'preview_url': preview_url,
-                        'cover': result.get('artworkUrl100', '').replace('100x100', '400x400'),  # Higher resolution
-                        'duration': 30,  # iTunes previews are typically 30 seconds
-                        'category': result.get('primaryGenreName', 'Music'),
+                        'cover': artwork_url,
+                        'duration': 30,  # Spotify previews are 30 seconds
+                        'category': 'Music',
                         'isOriginal': False,
                         'isTrending': False,
                         'uses': 0,  # Real-time results don't have use counts
                         'waveform': [0.7, 0.8, 0.6, 0.9, 0.5, 0.8, 0.7, 0.9, 0.6, 0.8] * 2,  # Default waveform
-                        'source': 'iTunes',
-                        'album': result.get('collectionName', ''),
-                        'release_date': result.get('releaseDate', ''),
-                        'itunes_url': result.get('trackViewUrl', '')
+                        'source': 'Spotify',
+                        'album': result.get('album', {}).get('name', ''),
+                        'release_date': result.get('album', {}).get('release_date', ''),
+                        'spotify_url': result.get('external_urls', {}).get('spotify', ''),
+                        'popularity': result.get('popularity', 0)
                     }
                     results.append(music_item)
         
@@ -1178,7 +1202,7 @@ async def search_music_realtime(
             'results': []
         }
     except Exception as e:
-        print(f"Error in real-time music search: {e}")
+        print(f"❌ Error in real-time music search: {e}")
         return {
             'success': False,
             'message': f'Search error: {str(e)}',
